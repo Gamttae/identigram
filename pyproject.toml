@@ -1,0 +1,13 @@
+[project]
+name = "identigram"
+version = "0.1.0"
+description = "A daily anagram puzzle made from your own code"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[project.scripts]
+identigram = "identigram:cli"
+
+[tool.setuptools]
+package-dir = { "" = "scripts" }
+py-modules = ["identigram"]
