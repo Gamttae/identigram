@@ -112,6 +112,35 @@ class Leaks(unittest.TestCase):
         self.assertEqual(ig.words_of("Base64Encoder"), ["Base", "64", "Encoder"])
 
 
+class Recheck(unittest.TestCase):
+    def test_camel_case_clue_token_with_joined_name_words_leaks(self):
+        self.assertTrue(ig.leaks("init_poolmanager", "Initializes a urllib3 PoolManager."))
+        self.assertTrue(ig.leaks("make_header", "Build the makeheader for the request."))
+
+    def test_inflections_leak(self):
+        for name, clue in (("handle_redirect", "Follow every redirects in the chain"), ("iter_content", "Iterates over the response data"),
+                           ("raise_for_status", "Raises an error when it failed"), ("RetryError", "Custom retries logic failed"),
+                           ("ReadTimeout", "The server did not answer in time"), ("rebuild_auth", "Remove the authentication header")):
+            self.assertTrue(ig.leaks(name, clue), (name, clue))
+
+    def test_unrelated_words_still_pass(self):
+        self.assertFalse(ig.leaks("mount", "Registers a connection adapter to a prefix"))
+        self.assertFalse(ig.leaks("close", "Cleans up adapter specific items"))
+        self.assertFalse(ig.leaks("rewind_body", "Move file pointer back to its recorded starting position"))
+
+    def test_mask_covers_camel_case_and_joined_tokens(self):
+        self.assertEqual(ig.mask("raise_http_error", "Raises HTTPError if the request fails."), "______ _________ if the request fails.")
+        self.assertEqual(ig.mask("make_header", "Build the makeheader for the request."), "Build the __________ for the request.")
+        self.assertEqual(ig.mask("InvalidHeader", "The invalidheader was wrong."), "The _____________ was wrong.")
+
+    def test_mask_mode_keeps_entries_whose_clue_starts_with_a_leaking_word(self):
+        src = 'def parse_header(x):\n    """Header values are split on commas and returned as a list."""\n'
+        self.assertEqual(ig.entries(src), [])
+        got = ig.entries(src, mask_clues=True)
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0][2].startswith("______"))
+
+
 class Scramble(unittest.TestCase):
     def test_same_letters_never_the_original(self):
         for name in ("fetch_user_profile", "RetryPolicy", "close_all", "abcde"):
