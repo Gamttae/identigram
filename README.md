@@ -7,24 +7,24 @@ Python 3.11+, standard library only, works offline, needs `git` on PATH. Python 
 Real run on a full clone of psf/requests with three preset guesses. The first name is solved, the second on its second try, and the rest are left unanswered:
 
 ```
-$ python3 scripts/identigram.py . --no-prompt --date 2026-12-07 --guess ReadTimeout --guess nope --guess encode_files
-identigram 2026-12-07: 5 names from this repo (27 in the pool). 3 tries each.
-1/5  MIDUATTREEO  [4 + 7]
-    The server did not send any data in the allotted amount of time.
-    yes, ReadTimeout
-2/5  FEDOESILENC  [6 + 5]
+$ python3 scripts/identigram.py . --no-prompt --date 2026-12-07 --guess encode_files --guess nope --guess find_no_duplicates
+identigram 2026-12-07: 5 names from this repo (12 in the pool). 3 tries each.
+1/5  DLISOFEECEN  [6 + 5]
     Build the body for a multipart/form-data request.
-    no
     yes, _encode_files
-3/5  MUTON  [5]
-    Registers a connection adapter to a prefix.
-    it was mount (src/requests/sessions.py:888)
-4/5  COESL  [5]
+2/5  ODLETDCIIAUPFNSN  [4 + 2 + 10]
+    Both ``__get_item__`` and ``get`` call this function: it's never used elsewhere in Requests.
+    no
+    yes, _find_no_duplicates
+3/5  CLSESTRREEEOVRID  [7 + 9]
+    Receives a Response.
+    it was resolve_redirects (src/requests/sessions.py:186)
+4/5  SECOL  [5]
     Cleans up adapter specific items.
     it was close (src/requests/adapters.py:153)
-5/5  WEONRYBDDI  [6 + 4]
-    Move file pointer back to its recorded starting position so it can be read again on redirect.
-    it was rewind_body (src/requests/utils.py:1139)
+5/5  TUONM  [5]
+    Registers a connection adapter to a prefix.
+    it was mount (src/requests/sessions.py:888)
 score 2/5
 ```
 
@@ -49,13 +49,15 @@ Exit code 0 if every name was solved, 1 if not, 2 for a bad repo, bad date or a 
 Functions, async functions and classes with a docstring, found anywhere in tracked `.py` files. Skipped:
 - dunder names, names starting with `test`, names under 5 or over 16 letters;
 - clues (first sentence of the docstring) that are too short, do not start with a letter (`:rtype: bool`), or repeat another puzzle's clue;
-- **clues that leak the answer**: the joined name, or any word of the name with 3 or more letters, appearing as a word in the clue (camelCase words in the clue count too, so `PreparedRequest` leaks `Request`).
+- **clues that leak the answer**: a word of the name (3+ letters), or consecutive words of it run together (`PoolManager`, `makeheader`), appearing in the clue as its own word, inside a camelCase or joined token, or in another form of the word. "Another form" is a small stemmer plus a prefix rule: `redirect`/`redirects`, `retry`/`retries`, `auth`/`authentication`, `time`/`timeout` all match.
 
-The leak rule is strict on purpose. On a full psf/requests clone it leaves 27 names (a whole-name-only check gave 113, and 81 of those leaked a word of the answer). Docstrings usually describe the thing by its own words. `--mask-clues` keeps those too and blanks the name's words in the clue (115 names on the same clone), at the price of weaker clues. Plurals and other forms of a word ("require" for "Required") are not caught.
+The leak rule is strict on purpose. On a full psf/requests clone it leaves 12 names (a whole-name-only check gave 113, and 81 of those leaked a word of the answer). Docstrings usually describe the thing by its own words. `--mask-clues` keeps those too and blanks every leaking token of the clue (128 names on the same clone), at the price of weaker clues.
+
+Known gaps: the form matching is over-eager, so it also drops some innocent pairs (`line`/`linear`). Compound words that are not written in camelCase or with underscores are not split, so `urldefragauth` and `netmask` can still share a word with their clue. Synonyms are not caught.
 
 Answers ignore case, underscores and spaces, so `FetchUserProfile` and `fetch_user_profile` both work. Names and the word-length hint handle non-ASCII letters (`café_maker` is `4 + 5`).
 
-Limits: Python only. The pool is small in small repos, and the leak rule makes it smaller. A vague docstring makes a hard puzzle. The scramble is a plain shuffle of the letters.
+Limits: Python only. The pool is small in small repos, and the leak rule makes it smaller still (12 names on requests). A vague docstring makes a hard puzzle. The scramble is a plain shuffle of the letters.
 
 ## Prior art
 
