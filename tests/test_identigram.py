@@ -5,10 +5,10 @@ import identigram as ig
 
 SRC = '''
 def fetch_user_profile(uid):
-    """Load a profile from the cache, falling back to the database. Second sentence."""
+    """Load one record from the cache, falling back to the database. Second sentence."""
 
 class RetryPolicy:
-    """Decide how long to wait before another attempt."""
+    """Decide how long to wait before another attempt at the call."""
 
 def helper(x):
     """Short."""
@@ -26,7 +26,7 @@ def leaky_name():
     """Explains that leaky_name is the answer, which gives it away."""
 
 def cart_total(items):
-    """Add up the price of every item in the cart
+    """Add up every item in the basket
     including tax and shipping, then round to cents."""
 '''
 
@@ -53,8 +53,8 @@ class Entries(unittest.TestCase):
 
     def test_clue_is_first_sentence_on_one_line(self):
         by = {e[0]: e[2] for e in ig.entries(SRC)}
-        self.assertEqual(by["fetch_user_profile"], "Load a profile from the cache, falling back to the database.")
-        self.assertEqual(by["cart_total"], "Add up the price of every item in the cart including tax and shipping, then round to cents.")
+        self.assertEqual(by["fetch_user_profile"], "Load one record from the cache, falling back to the database.")
+        self.assertEqual(by["cart_total"], "Add up every item in the basket including tax and shipping, then round to cents.")
 
     def test_long_clue_is_cut_at_a_word(self):
         c = ig.clue_of("word " * 60)
@@ -69,6 +69,47 @@ class Entries(unittest.TestCase):
         self.assertEqual(ig.words_of("MockRequest"), ["Mock", "Request"])
         self.assertEqual(ig.words_of("HTTPError"), ["HTTP", "Error"])
         self.assertEqual(ig.shape("_private_name"), "7 + 4")
+
+
+class Leaks(unittest.TestCase):
+    def test_component_words_leak(self):
+        self.assertTrue(ig.leaks("InvalidHeader", "The header value provided was somehow wrong"))
+        self.assertTrue(ig.leaks("URLRequired", "A valid URL is needed to make a call"))
+        self.assertTrue(ig.leaks("is_redirect", "True if this is a well-formed HTTP redirect"))
+
+    def test_joined_form_and_camel_case_in_the_clue_leak(self):
+        self.assertTrue(ig.leaks("HTTPError", "Raise an httperror when it fails"))
+        self.assertTrue(ig.leaks("get_http_error", "Returns the HTTPError instance"))
+        self.assertTrue(ig.leaks("ValidatedRequest", "Subtype asserting a PreparedRequest is ready"))
+
+    def test_unrelated_words_and_short_components_do_not_leak(self):
+        self.assertFalse(ig.leaks("is_redirect", "True when the response should be followed elsewhere"))
+        self.assertFalse(ig.leaks("fetch_user_profile", "Load one record from the cache"))
+        self.assertFalse(ig.leaks("get_id", "Return the identity of the thing"))  # components under 3 letters are ignored
+
+    def test_mask_blanks_components(self):
+        self.assertEqual(ig.mask("InvalidHeader", "The header value was somehow invalid."), "The ______ value was somehow _______.")
+
+    def test_pool_filters_leaky_by_default_and_masks_on_request(self):
+        src = 'def check_token(x):\n    """Verify the token against the stored hash value."""\n'
+        self.assertEqual(ig.entries(src), [])
+        got = ig.entries(src, mask_clues=True)
+        self.assertEqual(got[0][2], "Verify the _____ against the stored hash value.")
+
+    def test_junk_and_duplicate_clues_are_dropped(self):
+        src = 'def alpha_beta(x):\n    """:rtype: bool"""\ndef gamma_delta(x):\n    """Too short."""\n'
+        self.assertEqual([e[0] for e in ig.entries(src)], [])
+
+    def test_pool_keeps_one_puzzle_per_clue(self):
+        doc = '"""Decide how long to wait before another attempt at the call."""'
+        d = make_repo({"a.py": "def alpha_beta(x):\n    %s\n" % doc, "b.py": "def gamma_delta(x):\n    %s\n" % doc})
+        self.assertEqual([e[0] for e in ig.pool(d)], ["alpha_beta"])
+
+    def test_unicode_names_have_correct_hint(self):
+        self.assertEqual(ig.shape("caf\u00e9_maker"), "4 + 5")
+        self.assertEqual(ig.shape("na\u00efve_func"), "5 + 4")
+        self.assertEqual(sum(len(w) for w in ig.words_of("na\u00efve_func")), len(ig.scramble("na\u00efve_func", random.Random(1))))
+        self.assertEqual(ig.words_of("Base64Encoder"), ["Base", "64", "Encoder"])
 
 
 class Scramble(unittest.TestCase):
