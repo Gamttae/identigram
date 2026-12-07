@@ -7,24 +7,24 @@ Python 3.11+, standard library only, works offline, needs `git` on PATH. Python 
 Real run on a full clone of psf/requests with three preset guesses. The first name is solved, the second on its second try, and the rest are left unanswered:
 
 ```
-$ python3 scripts/identigram.py . --no-prompt --date 2026-12-07 --guess InvalidHeader --guess nope --guess RequestException
-identigram 2026-12-07: 5 names from this repo (113 in the pool). 3 tries each.
-1/5  LREDADAIVINHE  [7 + 6]
-    The header value provided was somehow invalid.
-    yes, InvalidHeader
-2/5  STCOIUPEETEXRENQ  [7 + 9]
-    There was an ambiguous exception that occurred while handling your request.
+$ python3 scripts/identigram.py . --no-prompt --date 2026-12-07 --guess ReadTimeout --guess nope --guess encode_files
+identigram 2026-12-07: 5 names from this repo (27 in the pool). 3 tries each.
+1/5  MIDUATTREEO  [4 + 7]
+    The server did not send any data in the allotted amount of time.
+    yes, ReadTimeout
+2/5  FEDOESILENC  [6 + 5]
+    Build the body for a multipart/form-data request.
     no
-    yes, RequestException
-3/5  SCRIERTEID  [2 + 8]
-    True if this Response is a well-formed HTTP redirect that could have been processed automatically (by ...
-    it was is_redirect (src/requests/models.py:877)
-4/5  RUEIERDRULQ  [3 + 8]
-    A valid URL is required to make a request.
-    it was URLRequired (src/requests/exceptions.py:102)
-5/5  ULBHARUTIDE  [7 + 4]
-    When being redirected we may want to strip authentication from the request to avoid leaking credentials.
-    it was rebuild_auth (src/requests/sessions.py:309)
+    yes, _encode_files
+3/5  MUTON  [5]
+    Registers a connection adapter to a prefix.
+    it was mount (src/requests/sessions.py:888)
+4/5  COESL  [5]
+    Cleans up adapter specific items.
+    it was close (src/requests/adapters.py:153)
+5/5  WEONRYBDDI  [6 + 4]
+    Move file pointer back to its recorded starting position so it can be read again on redirect.
+    it was rewind_body (src/requests/utils.py:1139)
 score 2/5
 ```
 
@@ -40,14 +40,22 @@ Interactive play asks `  try 1/3> ` after each puzzle line. The daily set is `sh
 | `--count N` | names per day, default 5 |
 | `--guess G` | preset guess, repeatable, used in order across puzzles |
 | `--no-prompt` | do not read stdin |
+| `--mask-clues` | keep docstrings that contain words of the name, with those words blanked |
 
 Exit code 0 if every name was solved, 1 if not, 2 for a bad repo, bad date or a pool smaller than `--count`.
 
 ## What can become a puzzle
 
-Functions, async functions and classes with a docstring, found anywhere in tracked `.py` files. Skipped: dunder names, names starting with `test`, names under 5 or over 16 letters, docstrings shorter than 12 characters, and any docstring whose first sentence contains the name (that would give the answer away). Answers ignore case, underscores and spaces, so `FetchUserProfile` and `fetch_user_profile` both work.
+Functions, async functions and classes with a docstring, found anywhere in tracked `.py` files. Skipped:
+- dunder names, names starting with `test`, names under 5 or over 16 letters;
+- clues (first sentence of the docstring) that are too short, do not start with a letter (`:rtype: bool`), or repeat another puzzle's clue;
+- **clues that leak the answer**: the joined name, or any word of the name with 3 or more letters, appearing as a word in the clue (camelCase words in the clue count too, so `PreparedRequest` leaks `Request`).
 
-Limits: Python only. The pool is small in small repos. A vague docstring makes a hard puzzle. The scramble is a plain shuffle of the letters.
+The leak rule is strict on purpose. On a full psf/requests clone it leaves 27 names (a whole-name-only check gave 113, and 81 of those leaked a word of the answer). Docstrings usually describe the thing by its own words. `--mask-clues` keeps those too and blanks the name's words in the clue (115 names on the same clone), at the price of weaker clues. Plurals and other forms of a word ("require" for "Required") are not caught.
+
+Answers ignore case, underscores and spaces, so `FetchUserProfile` and `fetch_user_profile` both work. Names and the word-length hint handle non-ASCII letters (`café_maker` is `4 + 5`).
+
+Limits: Python only. The pool is small in small repos, and the leak rule makes it smaller. A vague docstring makes a hard puzzle. The scramble is a plain shuffle of the letters.
 
 ## Prior art
 
