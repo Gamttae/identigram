@@ -23,12 +23,43 @@ def read_blob(repo, rev, path):
     return p.stdout.decode("utf-8", errors="replace") if p.returncode == 0 else ""
 
 
+def _split_letters(run):
+    """Split one run of letters at camelCase boundaries: MockRequest -> Mock, Request; HTTPError -> HTTP, Error."""
+    words, start = [], 0
+    for i in range(1, len(run)):
+        prev, cur = run[i - 1], run[i]
+        nxt = run[i + 1] if i + 1 < len(run) else ""
+        if (prev.islower() and cur.isupper()) or (prev.isupper() and cur.isupper() and nxt.islower()):
+            words.append(run[start:i])
+            start = i
+    words.append(run[start:])
+    return words
+
+
 def words_of(name):
-    """get_user_name -> [get, user, name]; MockRequest -> [Mock, Request]; HTTPError -> [HTTP, Error]."""
+    """get_user_name -> [get, user, name]; MockRequest -> [Mock, Request]; cafe_maker with accents works too."""
     out = []
     for part in name.strip("_").split("_"):
-        out += re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", part)
+        for m in re.finditer(r"[^\W\d_]+|\d+", part):
+            tok = m.group()
+            out += _split_letters(tok) if tok[0].isalpha() else [tok]
     return out
+
+
+def leaks(name, clue, min_len=3):
+    """True if the clue gives the answer away: the joined name, or any word of the name (3+ letters) as a whole word."""
+    low = clue.lower()
+    if "".join(words_of(name)).lower() in low.replace(" ", "").replace("_", "").replace("-", ""):
+        return True
+    clue_words = {w.lower() for w in words_of(clue)}
+    return any(len(w) >= min_len and w.lower() in clue_words for w in words_of(name))
+
+
+def mask(name, clue, min_len=3):
+    """Replace every word of the name (3+ letters) in the clue with blanks of the same length."""
+    for w in sorted({w for w in words_of(name) if len(w) >= min_len}, key=len, reverse=True):
+        clue = re.sub(r"(?<![^\W\d_])%s(?![^\W\d_])" % re.escape(w), "_" * len(w), clue, flags=re.IGNORECASE)
+    return clue
 
 
 def clue_of(doc, limit=110):
@@ -42,7 +73,7 @@ def clue_of(doc, limit=110):
     return para
 
 
-def entries(source, path=""):
+def entries(source, path="", mask_clues=False):
     """[(name, kind, clue, path, line)] for functions and classes that have a docstring and a name worth scrambling.
     Dunder and one-letter names are skipped."""
     try:
@@ -59,19 +90,24 @@ def entries(source, path=""):
         if not doc or name.startswith("__") or name.lower().startswith("test") or not 5 <= n_letters <= 16:
             continue
         first = clue_of(doc)
-        if len(first) < 12 or name.lower() in first.lower():
-            continue  # a clue that contains the answer is no clue
+        if leaks(name, first):
+            if not mask_clues:
+                continue  # a clue that contains the answer, or any word of it, is no clue
+            first = mask(name, first)
+        if len(first) < 12 or not first[0].isalpha() or len(first.split()) < 3:
+            continue  # ":rtype: bool" and one-liners make no clue
         kind = "class" if isinstance(node, ast.ClassDef) else "function"
         out.append((name, kind, first, path, node.lineno))
     return out
 
 
-def pool(repo, rev="HEAD"):
-    seen, items = set(), []
+def pool(repo, rev="HEAD", mask_clues=False):
+    seen, clues, items = set(), set(), []
     for f in tracked_python_files(repo, rev):
-        for e in entries(read_blob(repo, rev, f), f):
-            if e[0] not in seen:
+        for e in entries(read_blob(repo, rev, f), f, mask_clues):
+            if e[0] not in seen and e[2] not in clues:  # one puzzle per name and per clue
                 seen.add(e[0])
+                clues.add(e[2])
                 items.append(e)
     return sorted(items)
 
@@ -146,11 +182,12 @@ def main(argv=None):
     p.add_argument("--count", type=int, default=5)
     p.add_argument("--guess", action="append", default=[])
     p.add_argument("--no-prompt", action="store_true")
+    p.add_argument("--mask-clues", action="store_true", help="keep docstrings that contain words of the name, with those words blanked (bigger pool, weaker clues)")
     a = p.parse_args(argv)
     day = a.date or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     try:
         datetime.date.fromisoformat(day)
-        items = pool(a.repo, a.rev)
+        items = pool(a.repo, a.rev, a.mask_clues)
         root = sorted(git(a.repo, "rev-list", "--max-parents=0", a.rev).split())[0]
     except ValueError:
         print("error: --date must be YYYY-MM-DD", file=sys.stderr)
@@ -159,7 +196,7 @@ def main(argv=None):
         print("error: %s" % e, file=sys.stderr)
         return 2
     if len(items) < max(a.count, 1):
-        print("error: only %d documented Python functions or classes found (need %d)." % (len(items), max(a.count, 1)), file=sys.stderr)
+        print("error: only %d documented Python functions or classes found (need %d). Try --mask-clues for a bigger pool." % (len(items), max(a.count, 1)), file=sys.stderr)
         return 2
     puzzles = daily(items, root, day, a.count)
     print("identigram %s: %d names from this repo (%d in the pool). %d tries each." % (day, len(puzzles), len(items), MAX_TRIES))
