@@ -46,20 +46,63 @@ def words_of(name):
     return out
 
 
-def leaks(name, clue, min_len=3):
-    """True if the clue gives the answer away: the joined name, or any word of the name (3+ letters) as a whole word."""
-    low = clue.lower()
-    if "".join(words_of(name)).lower() in low.replace(" ", "").replace("_", "").replace("-", ""):
+TOKEN_RE = re.compile(r"[^\W\d_]+")
+
+
+def stem(w):
+    """A very small suffix stripper: retries/retried -> retry, parsed/parses -> pars, lines -> line."""
+    w = w.lower()
+    for suf, rep in (("ies", "y"), ("ied", "y"), ("ing", ""), ("ed", ""), ("es", ""), ("s", "")):
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            return w[: len(w) - len(suf)] + rep
+    return w
+
+
+def related(a, b):
+    """Same word, same stem, one is the start of the other (4+ letters), or a long shared start (4+ letters and 80% of the
+    shorter word). Covers plurals and inflections: redirect/redirects, retry/retries, auth/authentication, time/timeout.
+    Deliberately over-eager: it also drops some innocent pairs (line/linear)."""
+    a, b = a.lower(), b.lower()
+    if a == b or stem(a) == stem(b):
         return True
-    clue_words = {w.lower() for w in words_of(clue)}
-    return any(len(w) >= min_len and w.lower() in clue_words for w in words_of(name))
+    short, long_ = sorted((a, b), key=len)
+    if len(short) >= 4 and long_.startswith(short):
+        return True
+    common = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        common += 1
+    return common >= 4 and common >= 0.8 * len(short)
 
 
-def mask(name, clue, min_len=3):
-    """Replace every word of the name (3+ letters) in the clue with blanks of the same length."""
-    for w in sorted({w for w in words_of(name) if len(w) >= min_len}, key=len, reverse=True):
-        clue = re.sub(r"(?<![^\W\d_])%s(?![^\W\d_])" % re.escape(w), "_" * len(w), clue, flags=re.IGNORECASE)
-    return clue
+def _name_forms(name):
+    """Every word of the name (3+ letters) and every run of 2+ consecutive words joined (poolmanager)."""
+    ws = [w.lower() for w in words_of(name) if w.isalpha()]
+    forms = {w for w in ws if len(w) >= 3}
+    for i in range(len(ws)):
+        for j in range(i + 2, len(ws) + 1):
+            forms.add("".join(ws[i:j]))
+    return forms
+
+
+def token_leaks(token, forms):
+    """True if one unsplit clue token (PoolManager, makeheader, requests) gives part of the answer away."""
+    pieces = {token.lower()} | {w.lower() for w in words_of(token) if len(w) >= 3}
+    return any(related(piece, f) for piece in pieces for f in forms)
+
+
+def leaks(name, clue):
+    """True if the clue gives the answer away: any word of the name, or words of it run together, appears in the clue,
+    as its own word, inside a camelCase or joined token, or as a plural or other form of it."""
+    forms = _name_forms(name)
+    return any(token_leaks(t, forms) for t in TOKEN_RE.findall(clue))
+
+
+def mask(name, clue):
+    """Blank every leaking token of the clue (whole token, same length)."""
+    forms = _name_forms(name)
+    return TOKEN_RE.sub(lambda m: "_" * len(m.group()) if token_leaks(m.group(), forms) else m.group(), clue)
 
 
 def clue_of(doc, limit=110):
@@ -90,12 +133,12 @@ def entries(source, path="", mask_clues=False):
         if not doc or name.startswith("__") or name.lower().startswith("test") or not 5 <= n_letters <= 16:
             continue
         first = clue_of(doc)
+        if len(first) < 12 or not first[0].isalpha() or len(first.split()) < 3:
+            continue  # ":rtype: bool" and one-liners make no clue (checked on the original text, before any masking)
         if leaks(name, first):
             if not mask_clues:
                 continue  # a clue that contains the answer, or any word of it, is no clue
             first = mask(name, first)
-        if len(first) < 12 or not first[0].isalpha() or len(first.split()) < 3:
-            continue  # ":rtype: bool" and one-liners make no clue
         kind = "class" if isinstance(node, ast.ClassDef) else "function"
         out.append((name, kind, first, path, node.lineno))
     return out
